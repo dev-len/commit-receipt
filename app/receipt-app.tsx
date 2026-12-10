@@ -195,6 +195,29 @@ export default function ReceiptApp() {
               <p className="mt-2 px-2 text-xs text-zinc-500">5초면 당신의 커밋이 편의점 영수증이 됩니다. LLM 없음, 진짜 GitHub 데이터.</p>
             </form>
 
+            {rail.length > 0 && (
+              <div className="mt-4 flex w-full max-w-2xl gap-2 overflow-x-auto pb-1 lg:hidden" aria-label="최근 주문서">
+                {rail.slice(0, 5).map((entry) => (
+                  <button
+                    key={`strip-${entry.key}`}
+                    onClick={() => {
+                      setReceipt(entry.receipt);
+                      setInput(entry.login);
+                      window.history.replaceState(null, "", `/?u=${encodeURIComponent(entry.login)}`);
+                    }}
+                    className="rail-card flex min-w-36 items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.07] p-2 text-left"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={entry.avatar} alt="" className="h-8 w-8 rounded-full bg-zinc-800" />
+                    <span className="min-w-0">
+                      <span className="block truncate font-mono text-xs font-bold">@{entry.login}</span>
+                      <span className="block text-[10px] text-yellow-200">{won(entry.total)}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+
             {error && <div className="mt-4 rounded-2xl border border-red-400/40 bg-red-500/10 px-4 py-3 text-sm font-semibold text-red-200">{error}</div>}
 
             <div className="relative mt-5 flex min-h-[520px] w-full max-w-2xl flex-1 items-start justify-center">
