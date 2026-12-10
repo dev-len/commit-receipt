@@ -16,7 +16,7 @@ function gh(path: string) {
 export async function GET(req: NextRequest) {
   const login = (req.nextUrl.searchParams.get("u") || "").trim().replace(/^@/, "");
   if (!/^[a-zA-Z0-9-]{1,39}$/.test(login)) {
-    return NextResponse.json({ error: "Invalid GitHub username" }, { status: 400 });
+    return NextResponse.json({ error: "Invalid GitHub username", code: "invalid_user" }, { status: 400 });
   }
 
   // cache: reuse a receipt printed in the last 10 minutes
@@ -33,8 +33,8 @@ export async function GET(req: NextRequest) {
   }
 
   const userRes = await gh(`/users/${login}`);
-  if (userRes.status === 404) return NextResponse.json({ error: "No such GitHub user" }, { status: 404 });
-  if (!userRes.ok) return NextResponse.json({ error: "GitHub is busy, try again" }, { status: 502 });
+  if (userRes.status === 404) return NextResponse.json({ error: "No such GitHub user", code: "not_found" }, { status: 404 });
+  if (!userRes.ok) return NextResponse.json({ error: "GitHub is busy, try again", code: "github_busy" }, { status: 502 });
   const user = await userRes.json();
 
   const [searchRes, reposRes] = await Promise.all([
@@ -57,7 +57,10 @@ export async function GET(req: NextRequest) {
   const receipt = buildReceipt(user, commits, topLanguage);
 
   if (supabase) {
-    await supabase.from("receipts").insert({ login: receipt.login, data: receipt });
+    await supabase.from("receipts").upsert(
+      { login: receipt.login, data: receipt, created_at: new Date().toISOString() },
+      { onConflict: "login" },
+    );
   }
   return NextResponse.json({ receipt, cached: false });
 }

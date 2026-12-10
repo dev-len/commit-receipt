@@ -3,7 +3,8 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type { Receipt } from "@/lib/receipt";
-import { won } from "@/lib/receipt";
+import { NO_COMMITS, won } from "@/lib/receipt";
+import { type Dictionary, getDictionary, itemLabel, type Locale, LOCALE_COOKIE, LOCALES } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
 
 type RailEntry = {
@@ -48,7 +49,7 @@ function mergeEntries(entries: RailEntry[]) {
   const seen = new Set<string>();
   return entries
     .filter((entry) => {
-      const id = `${entry.login}:${entry.receipt.printedAt}:${entry.receipt.receiptNo}`;
+      const id = entry.login.toLowerCase();
       if (seen.has(id)) return false;
       seen.add(id);
       return true;
@@ -56,9 +57,11 @@ function mergeEntries(entries: RailEntry[]) {
     .slice(0, 20);
 }
 
-export default function ReceiptApp() {
+export default function ReceiptApp({ initialLocale }: { initialLocale: Locale }) {
   const searchParams = useSearchParams();
   const initialUser = searchParams.get("u") || "";
+  const [locale, setLocale] = useState(initialLocale);
+  const t = getDictionary(locale);
   const [input, setInput] = useState(initialUser);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [rail, setRail] = useState<RailEntry[]>([]);
@@ -71,7 +74,7 @@ export default function ReceiptApp() {
   const printReceipt = useCallback(async (loginRaw: string) => {
     const login = loginRaw.trim().replace(/^@/, "");
     if (!login) {
-      setError("GitHub username을 입력해 주세요");
+      setError(t.errors.empty);
       inputRef.current?.focus();
       return;
     }
@@ -80,18 +83,18 @@ export default function ReceiptApp() {
     setCopied(false);
     try {
       const res = await fetch(`/api/receipt?u=${encodeURIComponent(login)}`, { cache: "no-store" });
-      const body = (await res.json()) as { receipt?: Receipt; error?: string };
-      if (!res.ok || !body.receipt) throw new Error(body.error || "프린터가 잠시 멈췄습니다");
+      const body = (await res.json()) as { receipt?: Receipt; error?: string; code?: string };
+      if (!res.ok || !body.receipt) throw new Error((body.code && t.errors[body.code]) || body.error || t.errors.printer);
       const nextReceipt = body.receipt;
       setReceipt(nextReceipt);
       setRail((current) => mergeEntries([localEntry(nextReceipt), ...current]));
       window.history.replaceState(null, "", `/?u=${encodeURIComponent(nextReceipt.login)}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "프린터가 잠시 멈췄습니다");
+      setError(err instanceof Error ? err.message : t.errors.printer);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -100,14 +103,21 @@ export default function ReceiptApp() {
 
   async function copyLink() {
     if (!receipt) return;
-    const url = `${window.location.origin}/?u=${encodeURIComponent(receipt.login)}`;
+    const url = `${window.location.origin}/?u=${encodeURIComponent(receipt.login)}&lang=${locale}`;
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1600);
     } catch {
-      window.prompt("Copy this link", url);
+      window.prompt(t.copyPrompt, url);
     }
+  }
+
+  function changeLocale(next: Locale) {
+    setLocale(next);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("lang");
+    window.history.replaceState(null, "", url.pathname + url.search);
   }
 
   function printAnother() {
@@ -117,6 +127,14 @@ export default function ReceiptApp() {
     window.history.replaceState(null, "", "/");
     window.setTimeout(() => inputRef.current?.focus(), 0);
   }
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (root.lang === locale) return;
+    root.lang = locale;
+    document.title = getDictionary(locale).title;
+    document.cookie = `${LOCALE_COOKIE}=${locale}; path=/; max-age=31536000; samesite=lax`;
+  }, [locale]);
 
   useEffect(() => {
     if (!initialUser || autoStarted.current) return;
@@ -139,12 +157,15 @@ export default function ReceiptApp() {
         setRail((current) => mergeEntries([...(data as ReceiptRow[]).map(rowToEntry), ...current]));
       });
 
+    const moveToFront = (payload: { new: unknown }) => {
+      const entry = rowToEntry(payload.new as ReceiptRow);
+      setRail((current) => mergeEntries([entry, ...current]));
+    };
+
     const channel = client
       .channel("receipts-rail")
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "receipts" }, (payload) => {
-        const entry = rowToEntry(payload.new as ReceiptRow);
-        setRail((current) => mergeEntries([entry, ...current]));
-      })
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "receipts" }, moveToFront)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "receipts" }, moveToFront)
       .subscribe();
 
     return () => {
@@ -161,24 +182,40 @@ export default function ReceiptApp() {
         <header className="flex items-center justify-between gap-3 border-b border-white/10 pb-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.32em] text-red-400">Seoul Builder Day</p>
-            <h1 className="mt-1 text-2xl font-black tracking-tight sm:text-4xl">CommitReceipt 🧾</h1>
+            <h1 className="mt-1 whitespace-nowrap text-2xl font-black tracking-tight sm:text-4xl">CommitReceipt 🧾</h1>
           </div>
-          <div className="hidden rounded-full border border-yellow-300/30 bg-yellow-300/10 px-4 py-2 text-sm font-bold text-yellow-200 sm:block">
-            LIVE 주문서 레일
+          <div className="flex items-center gap-3">
+            <div className="hidden rounded-full border border-yellow-300/30 bg-yellow-300/10 px-4 py-2 text-sm font-bold text-yellow-200 sm:block">
+              {t.liveRailBadge}
+            </div>
+            <div role="group" aria-label={t.languageLabel} className="flex shrink-0 whitespace-nowrap rounded-full border border-white/15 bg-white/[0.06] p-1 text-xs font-black">
+              {LOCALES.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => changeLocale(option)}
+                  aria-pressed={locale === option}
+                  aria-label={option === "en" ? "English" : "한국어"}
+                  className={`rounded-full px-2.5 py-1.5 sm:px-3 transition ${locale === option ? "bg-zinc-100 text-zinc-950" : "text-zinc-400 hover:text-zinc-100"}`}
+                >
+                  {option === "en" ? "EN" : <><span className="sm:hidden">KO</span><span className="hidden sm:inline">한국어</span></>}
+                </button>
+              ))}
+            </div>
           </div>
         </header>
 
         <div className="grid flex-1 gap-6 py-6 lg:grid-cols-[minmax(0,1fr)_330px]">
           <section className="flex flex-col items-center">
             <form onSubmit={onSubmit} className="w-full max-w-2xl rounded-3xl border border-white/10 bg-white/[0.06] p-3 shadow-2xl shadow-black/30 backdrop-blur">
-              <label htmlFor="github-user" className="sr-only">GitHub username</label>
+              <label htmlFor="github-user" className="sr-only">{t.usernameLabel}</label>
               <div className="flex flex-col gap-3 sm:flex-row">
                 <input
                   id="github-user"
                   ref={inputRef}
                   value={input}
                   onChange={(event) => setInput(event.target.value)}
-                  placeholder="GitHub username"
+                  placeholder={t.usernameLabel}
                   autoFocus
                   autoCapitalize="off"
                   autoCorrect="off"
@@ -190,14 +227,14 @@ export default function ReceiptApp() {
                   disabled={loading}
                   className="min-h-14 rounded-2xl bg-red-500 px-7 text-lg font-black tracking-tight text-white shadow-lg shadow-red-950/40 transition hover:bg-red-400 active:scale-[0.98] disabled:cursor-wait disabled:opacity-60"
                 >
-                  {loading ? "PRINTING…" : "PRINT 🧾"}
+                  {loading ? t.printing : t.print}
                 </button>
               </div>
-              <p className="mt-2 px-2 text-xs text-zinc-500">5초면 당신의 커밋이 편의점 영수증이 됩니다. LLM 없음, 진짜 GitHub 데이터.</p>
+              <p className="mt-2 px-2 text-xs text-zinc-500">{t.tagline}</p>
             </form>
 
             {rail.length > 0 && (
-              <div className="mt-4 flex w-full max-w-2xl gap-2 overflow-x-auto pb-1 lg:hidden" aria-label="최근 주문서">
+              <div className="mt-4 flex w-full max-w-2xl gap-2 overflow-x-auto pb-1 lg:hidden" aria-label={t.recentOrders}>
                 {rail.slice(0, 5).map((entry) => (
                   <button
                     key={`strip-${entry.key}`}
@@ -225,7 +262,7 @@ export default function ReceiptApp() {
               {!receipt && !loading && (
                 <div className="mt-16 text-center text-zinc-500">
                   <div className="text-7xl">🧾</div>
-                  <p className="mt-4 font-mono text-sm uppercase tracking-[0.3em]">waiting for order</p>
+                  <p className="mt-4 font-mono text-sm uppercase tracking-[0.3em]">{t.waiting}</p>
                 </div>
               )}
 
@@ -233,20 +270,20 @@ export default function ReceiptApp() {
                 <div className="mt-20 flex flex-col items-center gap-4 text-zinc-300">
                   <div className="h-4 w-72 rounded-b-xl bg-zinc-800 shadow-inner shadow-black" />
                   <div className="paper-feed h-28 w-72 bg-zinc-100" />
-                  <p className="animate-pulse font-mono text-sm tracking-[0.28em] text-red-300">PRINTING COMMITS…</p>
+                  <p className="animate-pulse font-mono text-sm tracking-[0.28em] text-red-300">{t.printingCommits}</p>
                 </div>
               )}
 
-              {receipt && !loading && <ReceiptPaper key={`${receipt.receiptNo}-${receipt.printedAt}`} receipt={receipt} />}
+              {receipt && !loading && <ReceiptPaper key={`${receipt.receiptNo}-${receipt.printedAt}`} receipt={receipt} t={t} />}
             </div>
 
             {receipt && !loading && (
               <div className="mb-3 flex flex-wrap items-center justify-center gap-3">
                 <button onClick={copyLink} className="rounded-full bg-zinc-100 px-5 py-3 text-sm font-black text-zinc-950 transition hover:bg-white active:scale-95">
-                  {copied ? "Copied!" : "Copy link"}
+                  {copied ? t.copied : t.copyLink}
                 </button>
                 <button onClick={printAnother} className="rounded-full border border-white/15 px-5 py-3 text-sm font-black text-zinc-200 transition hover:bg-white/10 active:scale-95">
-                  Print another
+                  {t.printAnother}
                 </button>
               </div>
             )}
@@ -256,7 +293,7 @@ export default function ReceiptApp() {
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <p className="font-mono text-xs uppercase tracking-[0.28em] text-red-300">live rail</p>
-                <h2 className="text-xl font-black">주문서 레일</h2>
+                <h2 className="text-xl font-black">{t.railTitle}</h2>
               </div>
               <span className="relative flex h-3 w-3">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-400 opacity-75" />
@@ -267,7 +304,7 @@ export default function ReceiptApp() {
             <div className="rail-scroll grid max-h-80 gap-3 overflow-y-auto pr-1 lg:max-h-[calc(100vh-230px)]">
               {rail.length === 0 && (
                 <div className="rounded-2xl border border-dashed border-white/15 p-5 text-sm leading-6 text-zinc-500">
-                  아직 걸린 주문서가 없습니다. 첫 영수증을 출력하면 여기에 실시간으로 걸립니다.
+                  {t.railEmpty}
                 </div>
               )}
               {rail.map((entry) => (
@@ -284,7 +321,7 @@ export default function ReceiptApp() {
                   <img src={entry.avatar} alt="" className="h-11 w-11 rounded-full border border-white/15 bg-zinc-800" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-mono text-sm font-bold text-zinc-100">@{entry.login}</span>
-                    <span className="mt-1 block text-xs text-zinc-500">TOTAL <b className="text-yellow-200">{won(entry.total)}</b></span>
+                    <span className="mt-1 block text-xs text-zinc-500">{t.receipt.total} <b className="text-yellow-200">{won(entry.total)}</b></span>
                   </span>
                   <span className="text-xl">🧾</span>
                 </button>
@@ -297,8 +334,8 @@ export default function ReceiptApp() {
   );
 }
 
-function ReceiptPaper({ receipt }: { receipt: Receipt }) {
-  const printedAt = new Intl.DateTimeFormat("ko-KR", {
+function ReceiptPaper({ receipt, t }: { receipt: Receipt; t: Dictionary }) {
+  const printedAt = new Intl.DateTimeFormat(t.receipt.dateLocale, {
     timeZone: "Asia/Seoul",
     month: "2-digit",
     day: "2-digit",
@@ -313,18 +350,18 @@ function ReceiptPaper({ receipt }: { receipt: Receipt }) {
       <div className="mx-auto h-4 w-72 rounded-b-xl bg-zinc-800 shadow-inner shadow-black" />
       <div className="receipt-paper bg-[#fbfaf4] px-5 py-6">
         <div className="text-center">
-          <p className="text-lg font-black tracking-tight">SEOUL BUILDER DAY 편의점</p>
-          <p className="mt-1 text-xs font-bold">강남파이낸스점</p>
+          <p className="text-lg font-black tracking-tight">{t.receipt.store}</p>
+          <p className="mt-1 text-xs font-bold">{t.receipt.branch}</p>
           <div className="my-3 border-t border-dashed border-zinc-500" />
           <div className="flex justify-between text-[11px]"><span>NO. {receipt.receiptNo}</span><span>{printedAt} KST</span></div>
-          <div className="mt-1 flex justify-between text-[11px]"><span>CASHIER</span><span>@{receipt.login}</span></div>
+          <div className="mt-1 flex justify-between text-[11px]"><span>{t.receipt.cashier}</span><span>@{receipt.login}</span></div>
         </div>
 
         <div className="my-4 border-t border-dashed border-zinc-500" />
         <div className="space-y-2 text-xs">
           {receipt.items.map((item) => (
             <div key={item.name} className="grid grid-cols-[1fr_auto_auto] gap-2">
-              <span className="break-words">{item.name}</span>
+              <span className="break-words">{itemLabel(item, t)}</span>
               <span className="text-right">x{item.qty}</span>
               <span className="w-16 text-right">{won(item.qty * item.price)}</span>
             </div>
@@ -333,17 +370,17 @@ function ReceiptPaper({ receipt }: { receipt: Receipt }) {
         <div className="my-4 border-t border-dashed border-zinc-500" />
 
         <div className="space-y-1 text-sm">
-          <div className="flex justify-between"><span>SUBTOTAL</span><span>{won(receipt.subtotal)}</span></div>
-          <div className="flex justify-between"><span>VAT (Vibe Added Tax)</span><span>{won(receipt.tax)}</span></div>
-          <div className="mt-2 flex justify-between border-y-2 border-zinc-900 py-2 text-xl font-black"><span>TOTAL</span><span>{won(receipt.total)}</span></div>
+          <div className="flex justify-between"><span>{t.receipt.subtotal}</span><span>{won(receipt.subtotal)}</span></div>
+          <div className="flex justify-between"><span>{t.receipt.vat}</span><span>{won(receipt.tax)}</span></div>
+          <div className="mt-2 flex justify-between border-y-2 border-zinc-900 py-2 text-xl font-black"><span>{t.receipt.total}</span><span>{won(receipt.total)}</span></div>
         </div>
 
         <div className="mt-4 space-y-2 text-[11px] leading-5">
-          <div className="flex justify-between gap-3"><span>COMMITS</span><b>{receipt.commits === 100 ? "100+" : receipt.commits}</b></div>
-          <div className="flex justify-between gap-3"><span>TOP LANGUAGE</span><b>{receipt.topLanguage}</b></div>
+          <div className="flex justify-between gap-3"><span>{t.receipt.commits}</span><b>{receipt.commits === 100 ? "100+" : receipt.commits}</b></div>
+          <div className="flex justify-between gap-3"><span>{t.receipt.topLanguage}</span><b>{receipt.topLanguage}</b></div>
           <div>
-            <p className="font-bold">WORST COMMIT MESSAGE</p>
-            <p className="mt-1 break-words rounded bg-zinc-900/5 p-2">“{receipt.worstMessage}”</p>
+            <p className="font-bold">{t.receipt.worst}</p>
+            <p className="mt-1 break-words rounded bg-zinc-900/5 p-2">“{receipt.worstMessage === NO_COMMITS ? t.receipt.noCommits : receipt.worstMessage}”</p>
           </div>
         </div>
 
@@ -354,7 +391,7 @@ function ReceiptPaper({ receipt }: { receipt: Receipt }) {
         </div>
         <p className="mt-2 text-center text-[10px] tracking-[0.35em]">{receipt.receiptNo}</p>
         <div className="my-4 border-t border-dashed border-zinc-500" />
-        <p className="text-center text-[9px] text-zinc-600">NO REFUNDS FOR MERGE CONFLICTS</p>
+        <p className="text-center text-[9px] text-zinc-600">{t.receipt.noRefunds}</p>
         <p className="mt-2 text-center text-sm font-black">감사합니다</p>
         <p className="mt-1 text-center text-[10px]">Thank you for shipping</p>
       </div>
