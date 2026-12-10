@@ -24,7 +24,7 @@ const RULES: { name: string; test: RegExp; price: number }[] = [
   { name: "Typo 떡볶이 (typo)", test: /\btypo/i, price: 4000 },
   { name: "Revert 라면 (revert)", test: /\brevert/i, price: 5000 },
   { name: "Merge 비빔밥 (merge)", test: /^merge/i, price: 1500 },
-  { name: "Final_final 소주 (final)", test: /\bfinal\b/i, price: 6000 },
+  { name: "Final_final 소주 (final)", test: /final/i, price: 6000 },
   { name: "Please work 기도 (please)", test: /please|pls|plz|work\?|why/i, price: 7000 },
   { name: "asdf 아메리카노 (no idea)", test: /^(asdf|test|tmp|temp|update|\.|-|wip)$/i, price: 4500 },
   { name: "AI 공기밥 (claude/gpt/ai)", test: /\b(claude|gpt|copilot|cursor|ai)\b/i, price: 1000 },
@@ -40,10 +40,20 @@ export function buildReceipt(
   topLanguage: string,
 ): Receipt {
   const items: LineItem[] = [];
-  for (const r of RULES) {
-    const qty = commits.filter((c) => r.test.test(c.message.split("\n")[0])).length;
-    if (qty) items.push({ name: r.name, qty, price: r.price });
+  const ruleCounts = RULES.map(() => 0);
+  let categorized = 0;
+  for (const commit of commits) {
+    const firstLine = commit.message.split("\n")[0];
+    const ruleIndex = RULES.findIndex((rule) => rule.test.test(firstLine));
+    if (ruleIndex >= 0) {
+      ruleCounts[ruleIndex] += 1;
+      categorized += 1;
+    }
   }
+  RULES.forEach((rule, index) => {
+    const qty = ruleCounts[index];
+    if (qty) items.push({ name: rule.name, qty, price: rule.price });
+  });
   const lateNight = commits.filter((c) => {
     const h = kstHour(c.date);
     return h >= 0 && h < 5;
@@ -59,8 +69,8 @@ export function buildReceipt(
   const worst = firstLines.length
     ? firstLines.reduce((a, b) => (b.length < a.length ? b : a))
     : "(no commits found)";
-  const rest = commits.length - items.reduce((s, i) => s + i.qty, 0);
-  if (rest > 0) items.push({ name: "기본 커밋 (regular)", qty: Math.max(rest, 0), price: 1000 });
+  const rest = commits.length - categorized;
+  if (rest > 0) items.push({ name: "기본 커밋 (regular)", qty: rest, price: 1000 });
   if (!items.length) items.push({ name: "빈 장바구니 (no public commits)", qty: 1, price: 0 });
 
   const subtotal = items.reduce((s, i) => s + i.qty * i.price, 0);
