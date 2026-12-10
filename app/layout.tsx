@@ -13,6 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://commit-receipt-five.vercel.app"),
   title: "CommitReceipt — your GitHub commits, printed",
   description: "Print your real GitHub commit history as a Korean convenience-store receipt.",
   openGraph: {
