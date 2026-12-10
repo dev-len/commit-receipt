@@ -26,7 +26,7 @@ const RULES: { name: string; test: RegExp; price: number }[] = [
   { name: "Merge 비빔밥 (merge)", test: /^merge/i, price: 1500 },
   { name: "Final_final 소주 (final)", test: /final/i, price: 6000 },
   { name: "Please work 기도 (please)", test: /please|pls|plz|work\?|why/i, price: 7000 },
-  { name: "asdf 아메리카노 (no idea)", test: /^(asdf|test|tmp|temp|update|\.|-|wip)$/i, price: 4500 },
+  { name: "asdf 아메리카노 (no idea)", test: /^(asdf|test|tmp|temp|update|\.|-|wip)$|\bupdate\b/i, price: 4500 },
   { name: "AI 공기밥 (claude/gpt/ai)", test: /\b(claude|gpt|copilot|cursor|ai)\b/i, price: 1000 },
 ];
 
