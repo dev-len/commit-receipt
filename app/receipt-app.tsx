@@ -338,7 +338,7 @@ function ReceiptPaper({ receipt }: { receipt: Receipt }) {
         </div>
 
         <div className="mt-4 space-y-2 text-[11px] leading-5">
-          <div className="flex justify-between gap-3"><span>COMMITS</span><b>{receipt.commits}</b></div>
+          <div className="flex justify-between gap-3"><span>COMMITS</span><b>{receipt.commits === 100 ? "100+" : receipt.commits}</b></div>
           <div className="flex justify-between gap-3"><span>TOP LANGUAGE</span><b>{receipt.topLanguage}</b></div>
           <div>
             <p className="font-bold">WORST COMMIT MESSAGE</p>
@@ -353,7 +353,8 @@ function ReceiptPaper({ receipt }: { receipt: Receipt }) {
         </div>
         <p className="mt-2 text-center text-[10px] tracking-[0.35em]">{receipt.receiptNo}</p>
         <div className="my-4 border-t border-dashed border-zinc-500" />
-        <p className="text-center text-sm font-black">감사합니다</p>
+        <p className="text-center text-[9px] text-zinc-600">NO REFUNDS FOR MERGE CONFLICTS</p>
+        <p className="mt-2 text-center text-sm font-black">감사합니다</p>
         <p className="mt-1 text-center text-[10px]">Thank you for shipping</p>
       </div>
       <div className="zigzag h-4 w-full bg-[#fbfaf4]" />
