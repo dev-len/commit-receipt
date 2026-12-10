@@ -213,7 +213,7 @@ export default function ReceiptApp() {
                 </div>
               )}
 
-              {receipt && !loading && <ReceiptPaper receipt={receipt} />}
+              {receipt && !loading && <ReceiptPaper key={`${receipt.receiptNo}-${receipt.printedAt}`} receipt={receipt} />}
             </div>
 
             {receipt && !loading && (
