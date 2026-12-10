@@ -40,6 +40,9 @@ if ! npx vercel project inspect "$PROJECT_NAME" >/dev/null 2>&1; then
   npx vercel project create "$PROJECT_NAME"
 fi
 npx vercel link --yes --project "$PROJECT_NAME"
+npx vercel project update "$PROJECT_NAME" --framework nextjs --auto-detect build-command --auto-detect output-directory --auto-detect install-command >/dev/null
+npx vercel project protection disable "$PROJECT_NAME" --sso --yes >/dev/null || true
+echo "project ready: nextjs public production"
 
 add_config_env() {
   local name="$1"
