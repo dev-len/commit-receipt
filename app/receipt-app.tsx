@@ -48,7 +48,7 @@ function mergeEntries(entries: RailEntry[]) {
   const seen = new Set<string>();
   return entries
     .filter((entry) => {
-      const id = `${entry.key}:${entry.receipt.receiptNo}`;
+      const id = `${entry.login}:${entry.receipt.printedAt}:${entry.receipt.receiptNo}`;
       if (seen.has(id)) return false;
       seen.add(id);
       return true;
