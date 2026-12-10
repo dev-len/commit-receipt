@@ -179,6 +179,7 @@ export default function ReceiptApp() {
                   value={input}
                   onChange={(event) => setInput(event.target.value)}
                   placeholder="GitHub username"
+                  autoFocus
                   autoCapitalize="off"
                   autoCorrect="off"
                   spellCheck={false}
