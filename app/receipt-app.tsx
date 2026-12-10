@@ -121,8 +121,7 @@ export default function ReceiptApp() {
   useEffect(() => {
     if (!initialUser || autoStarted.current) return;
     autoStarted.current = true;
-    const timer = window.setTimeout(() => void printReceipt(initialUser), 80);
-    return () => window.clearTimeout(timer);
+    void printReceipt(initialUser);
   }, [initialUser, printReceipt]);
 
   useEffect(() => {
